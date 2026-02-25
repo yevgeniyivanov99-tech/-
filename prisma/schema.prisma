@@ -1,0 +1,84 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+enum Role {
+  ADMIN
+  VENDOR
+  BUYER
+}
+
+model User {
+  id            String    @id @default(uuid())
+  email         String    @unique
+  password      String?
+  name          String?
+  role          Role      @default(BUYER)
+  
+  // Multi-tenancy: Parent Vendor for Buyers
+  parentId      String?
+  parentVendor  Vendor?   @relation("VendorBuyers", fields: [parentId], references: [id])
+  
+  // Relationship for when the User IS a Vendor
+  vendorProfile Vendor?   @relation("UserVendor")
+
+  createdAt     DateTime  @default(now())
+  updatedAt     DateTime  @updatedAt
+}
+
+model Vendor {
+  id                 String   @id @default(uuid())
+  userId             String   @unique
+  user               User     @relation("UserVendor", fields: [userId], references: [id])
+  
+  subscriptionStatus String   @default("INACTIVE") // ACTIVE, EXPIRED, INACTIVE
+  subscriptionEnd    DateTime?
+  stripeCustomerId   String?  @unique
+  
+  // Buyers registered via this vendor
+  buyers             User[]   @relation("VendorBuyers")
+  
+  // Products assigned to or managed by vendor (if applicable)
+  // For this MV, we assume global catalog with vendor context
+  
+  transactions       Transaction[]
+  
+  createdAt          DateTime @default(now())
+  updatedAt          DateTime @updatedAt
+}
+
+model Product {
+  id          String   @id @default(uuid())
+  title       String
+  description String?
+  category    String
+  price       Decimal  @db.Decimal(20, 8)
+  image       String?
+  isVisible   Boolean  @default(true)
+  
+  transactions Transaction[]
+
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+}
+
+model Transaction {
+  id        String   @id @default(uuid())
+  buyerId   String
+  vendorId  String   // The vendor who receives the attribute
+  productId String
+  
+  amount    Decimal  @db.Decimal(20, 8)
+  currency  String   @default("USD")
+  status    String   @default("PENDING") // PENDING, COMPLETED, FAILED
+  
+  vendor    Vendor   @relation(fields: [vendorId], references: [id])
+  product   Product  @relation(fields: [productId], references: [id])
+
+  createdAt DateTime @default(now())
+}
